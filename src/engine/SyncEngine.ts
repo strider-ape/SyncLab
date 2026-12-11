@@ -120,6 +120,11 @@ export class SyncEngine {
 		this.state.update(s => ({ ...initialState(), configured: config !== null, log: s.log }));
 	}
 
+	/** Changes the name used in commit messages without rebuilding anything. */
+	setDeviceName(name: string): void {
+		if (this.config) this.config.deviceName = name;
+	}
+
 	get isRunning(): boolean {
 		return this.running;
 	}

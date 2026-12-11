@@ -27,6 +27,10 @@ export default class SyncLabPlugin extends Plugin {
 	private reconfigureAfterSync = false;
 	private statusBar: HTMLElement | null = null;
 	private readonly localChanged = debounce(() => void this.engine.refreshLocal(), 700, true);
+	/** Settings typed in the settings tab apply once typing pauses, not on every keystroke. */
+	private readonly reconfigureSoon = debounce(() => this.reconfigure(), 800, true);
+	/** What the engine was last built from; unchanged means it can be kept, caches and all. */
+	private engineKey: string | null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -66,15 +70,22 @@ export default class SyncLabPlugin extends Plugin {
 
 	onunload(): void {
 		this.localChanged.cancel();
+		this.reconfigureSoon.cancel();
 	}
 
 	async loadSettings(): Promise<void> {
 		this.settings = { ...DEFAULT_SETTINGS, ...((await this.loadData()) as Partial<SyncLabSettings> | null) };
 	}
 
-	async saveSettings(): Promise<void> {
+	/** Saves at once. The engine follows right away, or once typing pauses with `{ soon: true }`. */
+	async saveSettings(options: { soon?: boolean } = {}): Promise<void> {
 		await this.saveData(this.settings);
-		this.reconfigure();
+		if (options.soon) {
+			this.reconfigureSoon();
+		} else {
+			this.reconfigureSoon.cancel();
+			this.reconfigure();
+		}
 	}
 
 	/** Rebuilds the engine for the current settings. Waits for a running sync to finish first. */
@@ -96,9 +107,18 @@ export default class SyncLabPlugin extends Plugin {
 		});
 
 		if (!ready || !token || settings.projectId === null) {
+			this.engineKey = null;
 			this.engine.configure(null);
 			return;
 		}
+
+		// Only the device name changed (or nothing did): keep the engine and its caches.
+		const key = JSON.stringify([targetKey(settings), token, settings.ignorePatterns, settings.maxFileSizeMB, this.deviceId]);
+		if (key === this.engineKey) {
+			this.engine.setDeviceName(this.deviceName());
+			return;
+		}
+		this.engineKey = key;
 
 		const folder = normalizeFolder(settings.folder);
 		const client = new GitLabClient({ baseUrl: settings.gitlabUrl, token, http: obsidianHttp });

@@ -50,7 +50,7 @@ export class SyncLabSettingTab extends PluginSettingTab {
 		const clean = CLEAN[key as keyof SyncLabSettings];
 		if (!clean) return;
 		(this.plugin.settings as unknown as Record<string, unknown>)[key] = clean(value);
-		await this.plugin.saveSettings();
+		await this.plugin.saveSettings({ soon: true });
 	}
 
 	/** Obsidian 1.11 and 1.12: the classic imperative settings page. */

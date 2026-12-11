@@ -175,6 +175,23 @@ describe('one-sided changes', () => {
 		);
 	});
 
+	it('renaming the device changes commit messages without re-reading the vault', async () => {
+		const remote = new FakeGitLab();
+		const d = makeDevice(remote);
+		d.vault.set('a.md', 'a');
+		await synced(d);
+
+		const read: string[] = [];
+		d.vault.beforeRead = path => read.push(path);
+		d.engine.setDeviceName('Laptop');
+		d.vault.set('b.md', 'b');
+		await synced(d);
+
+		expect(remote.commits.at(-1)?.message).toContain('Synced with SyncLab from Laptop');
+		// a.md is unchanged, so its cached hash is still used.
+		expect(read).not.toContain('a.md');
+	});
+
 	it('preserves bytes exactly, including CRLF, BOM and binary data', async () => {
 		const remote = new FakeGitLab();
 		const d = makeDevice(remote);
