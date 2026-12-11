@@ -1,5 +1,5 @@
 import type { BlobId, RepoPath } from '../core/types';
-import type { RemoteRepo } from '../engine/ports';
+import type { RemoteFileInfo, RemoteRepo } from '../engine/ports';
 import type { CommitAction, GitLabClient } from './GitLabClient';
 
 const SYMLINK_MODE = '120000';
@@ -30,7 +30,7 @@ export class GitLabRepo implements RemoteRepo {
 		return this.client.blobRaw(this.projectId, id);
 	}
 
-	fileInfo(path: RepoPath, commit: string): Promise<{ blobId: BlobId; lastCommitId: string } | null> {
+	fileInfo(path: RepoPath, commit: string): Promise<RemoteFileInfo | null> {
 		return this.client.fileInfo(this.projectId, path, commit);
 	}
 

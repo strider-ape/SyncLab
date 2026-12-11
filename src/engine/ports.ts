@@ -13,6 +13,8 @@ export interface LocalFs {
 	trash(path: RepoPath): Promise<void>;
 }
 
+export interface RemoteFileInfo { blobId: BlobId; lastCommitId: string; size?: number }
+
 /** One GitLab branch. */
 export interface RemoteRepo {
 	/** Commit id at the branch tip, or null if the branch has no commits yet. */
@@ -20,8 +22,8 @@ export interface RemoteRepo {
 	/** Files at a commit: path → blob id. Symlinks and submodules are left out. */
 	tree(commit: string): Promise<Map<RepoPath, BlobId>>;
 	blob(id: BlobId): Promise<ArrayBuffer>;
-	/** Blob id and last commit id of a file at a commit, or null if absent. */
-	fileInfo(path: RepoPath, commit: string): Promise<{ blobId: BlobId; lastCommitId: string } | null>;
+	/** Blob id, last commit id and size in bytes (when GitLab says) of a file at a commit, or null if absent. */
+	fileInfo(path: RepoPath, commit: string): Promise<RemoteFileInfo | null>;
 	commit(message: string, actions: CommitAction[]): Promise<{ id: string }>;
 }
 

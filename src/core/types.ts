@@ -67,6 +67,8 @@ export interface PullItem {
 	localBlob?: BlobId;
 	/** Move the current local file to trash before replacing it. */
 	backupLocal: boolean;
+	/** Where the blob lives on GitLab, when that isn't `path` (a "keep both" copy). */
+	source?: RepoPath;
 }
 
 export interface SyncPlan {

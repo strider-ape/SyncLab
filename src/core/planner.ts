@@ -76,7 +76,7 @@ function resolveConflict(change: Change, resolution: Resolution, plan: SyncPlan,
 		const copyPath = conflictCopyPath(path, now, taken);
 		taken.add(copyPath.toLowerCase());
 		plan.push.push(pushItem(path, 'update', local, remote));
-		plan.pull.push(pullItem(copyPath, 'create', remote, undefined, false));
+		plan.pull.push({ ...pullItem(copyPath, 'create', remote, undefined, false), source: path });
 		plan.push.push(pushItem(copyPath, 'create', remote, undefined));
 		return;
 	}

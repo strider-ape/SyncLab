@@ -121,8 +121,8 @@ export class GitLabClient {
 		return response.arrayBuffer;
 	}
 
-	/** Blob id and last commit id of a file at `ref`, or null if it doesn't exist there. */
-	async fileInfo(projectId: number, path: string, ref: string): Promise<{ blobId: string; lastCommitId: string } | null> {
+	/** Blob id, last commit id and size of a file at `ref`, or null if it doesn't exist there. */
+	async fileInfo(projectId: number, path: string, ref: string): Promise<{ blobId: string; lastCommitId: string; size?: number } | null> {
 		try {
 			const response = await this.send({
 				method: 'HEAD',
@@ -132,7 +132,8 @@ export class GitLabClient {
 			const blobId = response.headers['x-gitlab-blob-id'];
 			const lastCommitId = response.headers['x-gitlab-last-commit-id'];
 			if (!blobId || !lastCommitId) throw new GitLabError('bad-response', `GitLab didn't return file details for "${path}".`);
-			return { blobId, lastCommitId };
+			const size = Number(response.headers['x-gitlab-size']);
+			return Number.isSafeInteger(size) && size >= 0 ? { blobId, lastCommitId, size } : { blobId, lastCommitId };
 		} catch (error) {
 			if (error instanceof GitLabError && error.kind === 'not-found') return null;
 			throw error;

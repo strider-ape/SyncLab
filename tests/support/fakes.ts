@@ -39,6 +39,8 @@ export class FakeGitLab implements RemoteRepo {
 	maxInFlight = 0;
 	/** Runs once, right before the next commit is validated (simulates a racing writer). */
 	beforeNextCommit?: () => Promise<void>;
+	/** Whether fileInfo includes the size, like GitLab's X-Gitlab-Size header. */
+	reportSizes = true;
 	/** Make the next commit fail with a network error, either before or after it lands. */
 	dropNextCommitResponse?: 'before-apply' | 'after-apply';
 
@@ -67,11 +69,13 @@ export class FakeGitLab implements RemoteRepo {
 		return data.slice().buffer;
 	}
 
-	async fileInfo(path: RepoPath, commit: string): Promise<{ blobId: BlobId; lastCommitId: string } | null> {
+	async fileInfo(path: RepoPath, commit: string): Promise<{ blobId: BlobId; lastCommitId: string; size?: number } | null> {
 		this.calls.fileInfo++;
 		const c = this.find(commit);
 		const blobId = c.files.get(path);
-		return blobId ? { blobId, lastCommitId: c.lastCommit.get(path) as string } : null;
+		if (!blobId) return null;
+		const info = { blobId, lastCommitId: c.lastCommit.get(path) as string };
+		return this.reportSizes ? { ...info, size: this.blobs.get(blobId)?.byteLength ?? 0 } : info;
 	}
 
 	async commit(message: string, actions: CommitAction[]): Promise<{ id: string }> {

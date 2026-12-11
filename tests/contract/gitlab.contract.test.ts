@@ -100,6 +100,7 @@ describe.skipIf(!configured)('GitLab API contract', () => {
 		const info = await repo.fileInfo('contract/crlf.md', head);
 		expect(info?.blobId).toBe(await gitBlobId(files['contract/crlf.md']));
 		expect(info?.lastCommitId).toMatch(/^[0-9a-f]{40}$/);
+		expect(info?.size).toBe(files['contract/crlf.md'].byteLength);
 		expect(await repo.fileInfo('contract/missing.md', head)).toBeNull();
 	});
 

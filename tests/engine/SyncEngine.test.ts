@@ -340,6 +340,56 @@ describe('races and safety', () => {
 		expect(d.vault.get('.obsidian/plugins/x/main.js')).toBeUndefined();
 	});
 
+	it('never downloads a GitLab file over the size limit, and lists it as left alone', async () => {
+		const remote = new FakeGitLab();
+		await remote.externalCommit({ 'big.pdf': 'x'.repeat(4096), 'note.md': 'n' });
+		const d = makeDevice(remote, { maxFileBytes: 1024 });
+		const summary = await synced(d);
+
+		expect(summary).toMatchObject({ pulled: 1, skipped: 1, deleted: 0 });
+		expect(remote.calls.blob).toBe(1);
+		expect(d.vault.files.has('big.pdf')).toBe(false);
+		await d.engine.refresh();
+		expect(d.engine.state.get().tooLarge).toEqual(['big.pdf']);
+		expect(d.engine.state.get().changes).toEqual([]);
+
+		// Later syncs leave it alone without asking GitLab again.
+		const before = { ...remote.calls };
+		await synced(d);
+		expect(remote.calls.blob).toBe(before.blob);
+		expect(remote.calls.fileInfo).toBe(before.fileInfo);
+		expect(remote.files().get('big.pdf')).toBe('x'.repeat(4096));
+	});
+
+	it('refuses to write an oversized download when GitLab reports no size', async () => {
+		const remote = new FakeGitLab();
+		remote.reportSizes = false;
+		await remote.externalCommit({ 'big.pdf': 'x'.repeat(4096) });
+		const d = makeDevice(remote, { maxFileBytes: 1024 });
+		const summary = await synced(d);
+
+		expect(summary).toMatchObject({ pulled: 0, skipped: 1 });
+		expect(d.vault.files.has('big.pdf')).toBe(false);
+		await d.engine.refresh();
+		expect(d.engine.state.get().tooLarge).toEqual(['big.pdf']);
+	});
+
+	it('keeps the vault version when GitLab\'s side of a conflict is over the size limit', async () => {
+		const remote = new FakeGitLab();
+		await remote.externalCommit({ 'doc.md': 'v1' });
+		const d = makeDevice(remote, { maxFileBytes: 1024 });
+		await synced(d);
+		d.vault.set('doc.md', 'mine');
+		await remote.externalCommit({ 'doc.md': 'x'.repeat(4096) });
+		await d.engine.refresh();
+
+		const summary = await synced(d, { 'doc.md': 'theirs' });
+
+		expect(summary.skipped).toBe(1);
+		expect(d.vault.get('doc.md')).toBe('mine');
+		expect(d.vault.trashed).toEqual([]);
+	});
+
 	it('never deletes a file because it became ignored or too large', async () => {
 		const remote = new FakeGitLab();
 		await remote.externalCommit({ 'big.pdf': 'small for now', 'drafts/x.md': 'x' });

@@ -80,7 +80,7 @@ interface Gathered {
 	firstSync: boolean;
 }
 
-type Download = { bytes: ArrayBuffer } | { error: unknown };
+type Download = { bytes: ArrayBuffer } | { error: unknown } | { tooLarge: number };
 
 interface PreparedAction {
 	action: CommitAction;
@@ -109,6 +109,8 @@ export class SyncEngine {
 	private queue: Promise<void> = Promise.resolve();
 	private treeCache: { head: string | null; tree: Map<RepoPath, BlobId> } | null = null;
 	private readonly hashCache = new Map<RepoPath, { size: number; mtime: number; blob: BlobId }>();
+	/** Sizes of GitLab blobs seen so far. A blob id names fixed content, so its size never changes. */
+	private readonly blobSizes = new Map<BlobId, number>();
 	private stored: StoredState | null | undefined;
 	private logId = 0;
 
@@ -116,6 +118,7 @@ export class SyncEngine {
 		this.config = config;
 		this.treeCache = null;
 		this.hashCache.clear();
+		this.blobSizes.clear();
 		this.stored = undefined;
 		this.state.update(s => ({ ...initialState(), configured: config !== null, log: s.log }));
 	}
@@ -183,7 +186,7 @@ export class SyncEngine {
 				}
 				this.patch({ progress: { done: 0, total: plan.pull.length + plan.push.length } });
 
-				await this.applyPulls(config, plan.pull, g.files, summary);
+				await this.applyPulls(config, plan.pull, g.head, g.files, summary);
 				await this.save(config, g.files, g.head);
 
 				try {
@@ -280,8 +283,13 @@ export class SyncEngine {
 			}
 		}
 
-		const { local, tooLarge } = await this.localTree(config);
-		const tooLargeSet = new Set(tooLarge);
+		const { local, tooLarge: localTooLarge } = await this.localTree(config);
+		const tooLargeSet = new Set(localTooLarge);
+		// GitLab's file list has no sizes, so only blobs measured before can be known too large.
+		for (const [path, blob] of rawRemote) {
+			if ((this.blobSizes.get(blob) ?? 0) > config.maxFileBytes && !isHardExcluded(path) && !config.isIgnored(path)) tooLargeSet.add(path);
+		}
+		const tooLarge = [...tooLargeSet].sort();
 		// Out-of-scope paths are removed from all three sides, so ignoring or
 		// skipping a file can never look like a deletion.
 		const inScope = (path: RepoPath) => !isHardExcluded(path) && !config.isIgnored(path) && !tooLargeSet.has(path);
@@ -328,18 +336,13 @@ export class SyncEngine {
 		return { local, tooLarge: tooLarge.sort() };
 	}
 
-	private async applyPulls(config: EngineConfig, items: PullItem[], files: Map<RepoPath, BlobId>, summary: SyncSummary): Promise<void> {
+	private async applyPulls(config: EngineConfig, items: PullItem[], head: string | null, files: Map<RepoPath, BlobId>, summary: SyncSummary): Promise<void> {
 		// Downloads run a few at a time (a first sync on a new device can be
 		// hundreds of files), but writes stay one at a time and each re-checks
 		// the vault right before it happens. Small batches keep memory bounded.
 		for (let start = 0; start < items.length; start += PULL_CONCURRENCY) {
 			const batch = items.slice(start, start + PULL_CONCURRENCY);
-			const downloads = await Promise.all(batch.map(item => (item.op === 'delete'
-				? Promise.resolve(null)
-				: config.remote.blob(item.remoteBlob as BlobId).then(
-					(bytes): Download => ({ bytes }),
-					(error: unknown): Download => ({ error }),
-				))));
+			const downloads = await Promise.all(batch.map(item => (item.op === 'delete' ? Promise.resolve(null) : this.download(config, item, head))));
 			for (const [index, item] of batch.entries()) {
 				await this.applyPull(config, item, downloads[index] ?? null, files, summary);
 				this.step();
@@ -347,7 +350,32 @@ export class SyncEngine {
 		}
 	}
 
+	/** Downloads a pull's blob, unless GitLab says it's over the size limit. */
+	private async download(config: EngineConfig, item: PullItem, head: string | null): Promise<Download> {
+		const blob = item.remoteBlob as BlobId;
+		try {
+			let size = this.blobSizes.get(blob);
+			if (size === undefined && head) {
+				const info = await config.remote.fileInfo(item.source ?? item.path, head);
+				if (info?.blobId === blob && info.size !== undefined) this.blobSizes.set(blob, size = info.size);
+			}
+			if (size !== undefined && size > config.maxFileBytes) return { tooLarge: size };
+
+			const bytes = await config.remote.blob(blob);
+			this.blobSizes.set(blob, bytes.byteLength);
+			// Safety net for a GitLab that doesn't report sizes.
+			return bytes.byteLength > config.maxFileBytes ? { tooLarge: bytes.byteLength } : { bytes };
+		} catch (error) {
+			return { error };
+		}
+	}
+
 	private async applyPull(config: EngineConfig, item: PullItem, download: Download | null, files: Map<RepoPath, BlobId>, summary: SyncSummary): Promise<void> {
+		if (download && 'tooLarge' in download) {
+			summary.skipped++;
+			this.log('warn', `${item.path} is ${formatMB(download.tooLarge)} on GitLab, over the size limit. It stays on GitLab only.`);
+			return;
+		}
 		try {
 			const current = await this.localBlob(config, item.path);
 			if (current !== item.localBlob) {
@@ -485,6 +513,10 @@ export class SyncEngine {
 	clearLog(): void {
 		this.patch({ log: [] });
 	}
+}
+
+function formatMB(bytes: number): string {
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function needsDeleteConfirmation(deletions: number, tracked: number): boolean {

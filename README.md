@@ -75,7 +75,7 @@ Repeat steps 1 and 2 on each device and pick the same project and branch. The to
 - **Syncing happens when you press Sync.** There's no background syncing yet.
 - **Tokens expire.** GitLab allows at most a year. When yours does, SyncLab says GitLab rejected the token. Create a new one and set it under **Settings → SyncLab → GitLab token**, or run the setup again.
 - **Your `.obsidian` folder is never synced**, and neither are other dot-files such as `.gitignore`. Themes, plugins and settings stay per device, and files like that in the repository are left alone.
-- **Files over 20 MB are skipped** on both sides. You can raise the limit in SyncLab's options.
+- **Files over 20 MB are skipped** on both sides: big files in your vault aren't uploaded, and big files on GitLab aren't downloaded. They're listed under **Left alone**. You can raise the limit in SyncLab's options.
 - **Use one sync tool per vault.** Running SyncLab alongside Obsidian Sync, iCloud, Dropbox or Syncthing on the same vault makes the tools fight over the same files. SyncLab does skip Syncthing's own conflict and temporary files.
 - **Git LFS isn't supported.** Files stored with LFS would arrive as small pointer files.
 
