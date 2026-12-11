@@ -1,5 +1,5 @@
 import { classify } from './classify';
-import type { Attention, BlobId, Change, ChangeSet, PullItem, PushItem, RepoPath, Resolution, SyncPlan, Tree } from './types';
+import type { Attention, BlobId, Change, ChangeSet, Choice, PullItem, PushItem, RepoPath, Resolution, SyncPlan, Tree } from './types';
 
 /**
  * Compares the three snapshots path by path. Pure: the same inputs always give
@@ -35,6 +35,36 @@ export interface PlanOptions {
 	resolutions?: ReadonlyMap<RepoPath, Resolution>;
 	/** Used to name "keep both" copies. */
 	now?: Date;
+}
+
+/** Records a conflict choice against the versions shown for `change`. */
+export function choiceFor(change: Change, resolution: Resolution): Choice {
+	const choice: Choice = { resolution };
+	if (change.local !== undefined) choice.local = change.local;
+	if (change.remote !== undefined) choice.remote = change.remote;
+	return choice;
+}
+
+/** Whether a choice was made for exactly the versions `change` has now. */
+export function choiceMatches(choice: Choice, change: Change): boolean {
+	return choice.local === change.local && choice.remote === change.remote;
+}
+
+/**
+ * Keeps the choices made for the versions each conflict has now. A choice made
+ * before either side changed again is `stale`: the user never saw what it would
+ * overwrite, so the conflict waits to be decided again.
+ */
+export function matchChoices(changes: readonly Change[], choices: ReadonlyMap<RepoPath, Choice> = new Map()): { resolutions: Map<RepoPath, Resolution>; stale: RepoPath[] } {
+	const resolutions = new Map<RepoPath, Resolution>();
+	const stale: RepoPath[] = [];
+	for (const change of changes) {
+		const choice = choices.get(change.path);
+		if (!choice || change.decision.kind !== 'conflict') continue;
+		if (choiceMatches(choice, change)) resolutions.set(change.path, choice.resolution);
+		else stale.push(change.path);
+	}
+	return { resolutions, stale };
 }
 
 /** Turns a change set plus the user's choices into concrete pull and push items. */

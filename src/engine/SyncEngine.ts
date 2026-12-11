@@ -1,7 +1,7 @@
 import { gitBlobId } from '../core/blobHash';
 import { isHardExcluded } from '../core/paths';
-import { buildPlan, computeChanges, countDeletions } from '../core/planner';
-import type { Attention, BlobId, Change, PullItem, PushItem, RepoPath, Resolution } from '../core/types';
+import { buildPlan, computeChanges, countDeletions, matchChoices } from '../core/planner';
+import type { Attention, BlobId, Change, Choice, PullItem, PushItem, RepoPath } from '../core/types';
 import { GitLabError, type CommitAction } from '../gitlab/GitLabClient';
 import { toBase64 } from './base64';
 import { buildCommitMessage } from './commitMessage';
@@ -45,7 +45,8 @@ export interface EngineState {
 export interface SyncRequest {
 	message?: string;
 	excluded?: ReadonlySet<RepoPath>;
-	resolutions?: ReadonlyMap<RepoPath, Resolution>;
+	/** The user's conflict choices. One made for versions that have since changed is ignored. */
+	resolutions?: ReadonlyMap<RepoPath, Choice>;
 	/** Asked when a sync would delete many files. Resolve true to go ahead. */
 	confirmDeletions?: (deletions: number, tracked: number) => Promise<boolean>;
 }
@@ -163,11 +164,18 @@ export class SyncEngine {
 			this.patch({ phase: 'syncing', error: undefined, errorKind: undefined, progress: { done: 0, total: 0 } });
 			this.log('info', 'Checking GitLab…');
 			let approvedDeletions = 0;
+			const reportedStale = new Set<RepoPath>();
 
 			for (let attempt = 1; ; attempt++) {
 				const g = await this.gather(config, true);
 				const set = computeChanges(g.base, g.local, g.remote);
-				const plan = buildPlan(set, { excluded: request.excluded, resolutions: request.resolutions, now: config.now?.() });
+				const { resolutions, stale } = matchChoices(set.changes, request.resolutions);
+				for (const path of stale) {
+					if (reportedStale.has(path)) continue;
+					reportedStale.add(path);
+					this.log('warn', `${path} changed again after you chose how to resolve it. Choose again.`);
+				}
+				const plan = buildPlan(set, { excluded: request.excluded, resolutions, now: config.now?.() });
 
 				const deletions = countDeletions(plan);
 				if (deletions > approvedDeletions && needsDeleteConfirmation(deletions, g.base.size)) {

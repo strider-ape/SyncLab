@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { Resolution } from '../../src/core/types';
+import { choiceFor } from '../../src/core/planner';
+import type { Choice, Resolution } from '../../src/core/types';
 import { FakeGitLab, makeDevice, text, type Device } from '../support/fakes';
 
 /**
@@ -32,9 +33,9 @@ const command: fc.Arbitrary<Command> = fc.oneof(
 
 async function sync(d: Device, resolution: Resolution): Promise<void> {
 	// Resolve every conflict the same way, whatever path it is on.
-	const resolutions = new Map<string, Resolution>();
+	const resolutions = new Map<string, Choice>();
 	const s = d.engine.state.get();
-	for (const change of s.changes) resolutions.set(change.path, resolution);
+	for (const change of s.changes) resolutions.set(change.path, choiceFor(change, resolution));
 	const summary = await d.engine.sync({ resolutions, confirmDeletions: async () => true });
 	expect(summary.error).toBeUndefined();
 }

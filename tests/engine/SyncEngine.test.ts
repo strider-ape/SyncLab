@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { Resolution } from '../../src/core/types';
+import { choiceFor } from '../../src/core/planner';
+import type { Choice, Resolution } from '../../src/core/types';
 import { GitLabError } from '../../src/gitlab/GitLabClient';
 import { FakeGitLab, FakeVault, MemorySlots, makeDevice, type Device } from '../support/fakes';
 
 const map = (entries: Record<string, string>) => new Map(Object.entries(entries));
 
+/** Syncs, deciding conflicts the way a user would: by looking at the current change list first. */
 async function synced(device: Device, resolutions: Record<string, Resolution> = {}) {
-	const summary = await device.engine.sync({ resolutions: new Map(Object.entries(resolutions)), confirmDeletions: async () => true });
+	const choices = new Map<string, Choice>();
+	if (Object.keys(resolutions).length) {
+		await device.engine.refresh();
+		for (const change of device.engine.state.get().changes) {
+			const resolution = resolutions[change.path];
+			if (resolution) choices.set(change.path, choiceFor(change, resolution));
+		}
+	}
+	const summary = await device.engine.sync({ resolutions: choices, confirmDeletions: async () => true });
 	expect(summary.error).toBeUndefined();
 	return summary;
 }
@@ -241,6 +251,53 @@ describe('conflicts', () => {
 		await synced(d, { 'plan.md': 'theirs' });
 		expect(d.vault.get('plan.md')).toBe('theirs');
 		expect(d.vault.trashed.map(t => new TextDecoder().decode(t.data))).toEqual(['mine']);
+	});
+
+	/** Picks a resolution from the change list as the sidebar shows it right now. */
+	async function chooseNow(d: Device, path: string, resolution: Resolution): Promise<Map<string, Choice>> {
+		await d.engine.refresh();
+		const change = d.engine.state.get().changes.find(c => c.path === path);
+		if (!change) throw new Error(`no change for ${path}`);
+		return new Map([[path, choiceFor(change, resolution)]]);
+	}
+
+	it('ignores "mine" when GitLab changed again after it was chosen', async () => {
+		const { remote, d } = await bothEdited();
+		const resolutions = await chooseNow(d, 'plan.md', 'mine');
+		await remote.externalCommit({ 'plan.md': 'theirs, edited again' });
+
+		const summary = await d.engine.sync({ resolutions });
+
+		expect(summary.conflicts).toBe(1);
+		expect(remote.files().get('plan.md')).toBe('theirs, edited again');
+		expect(d.engine.state.get().log.some(e => e.text.includes('plan.md changed again after you chose'))).toBe(true);
+	});
+
+	it('ignores "theirs" when the note was edited again after it was chosen', async () => {
+		const { d } = await bothEdited();
+		const resolutions = await chooseNow(d, 'plan.md', 'theirs');
+		d.vault.set('plan.md', 'mine, edited again');
+
+		const summary = await d.engine.sync({ resolutions });
+
+		expect(summary.conflicts).toBe(1);
+		expect(d.vault.get('plan.md')).toBe('mine, edited again');
+		expect(d.vault.trashed).toEqual([]);
+	});
+
+	it('does not reapply "mine" to a GitLab version that arrived during the sync', async () => {
+		const { remote, d } = await bothEdited();
+		const resolutions = await chooseNow(d, 'plan.md', 'mine');
+		remote.beforeNextCommit = async () => {
+			await remote.externalCommit({ 'plan.md': 'theirs, mid-sync' });
+		};
+
+		const summary = await d.engine.sync({ resolutions });
+
+		expect(summary.error).toBeUndefined();
+		expect(summary.conflicts).toBe(1);
+		expect(remote.files().get('plan.md')).toBe('theirs, mid-sync');
+		expect(d.vault.get('plan.md')).toBe('mine');
 	});
 
 	it('keep both ends with both versions on both sides', async () => {

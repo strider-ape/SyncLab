@@ -27,6 +27,13 @@ export type Decision =
 
 export type Resolution = 'mine' | 'theirs' | 'both';
 
+/** A conflict choice, with the two versions the user was looking at when they made it. */
+export interface Choice {
+	resolution: Resolution;
+	local?: BlobId;
+	remote?: BlobId;
+}
+
 /** A path whose sides differ, with the decision the rule table made for it. */
 export interface Change {
 	path: RepoPath;

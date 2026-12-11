@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import type { Change, Resolution } from '../../core/types';
+	import { choiceFor, choiceMatches } from '../../core/planner';
+	import type { Change, Choice, Resolution } from '../../core/types';
 	import type { SidebarHost } from '../host';
 	import { icon } from '../icon';
 	import { conflictReason, relativeTime, splitPath } from '../format';
@@ -17,7 +18,7 @@
 	let justSynced = $state(false);
 	let now = $state(Date.now());
 	const excluded = new SvelteSet<string>();
-	const resolutions = new SvelteMap<string, Resolution>();
+	const resolutions = new SvelteMap<string, Choice>();
 
 	$effect(() => {
 		const timer = window.setInterval(() => (now = Date.now()), 30_000);
@@ -29,20 +30,26 @@
 	const outgoing = $derived(changes.filter(c => c.decision.kind === 'push'));
 	const incoming = $derived(changes.filter(c => c.decision.kind === 'pull'));
 
-	// Forget choices for paths that no longer have a pending change.
+	// Forget choices for paths that no longer have a pending change. A conflict
+	// choice also goes if either side changed since it was made, so it's asked again.
 	$effect(() => {
-		const live = new Set(changes.map(c => c.path));
+		const live = new Map(changes.map(c => [c.path, c]));
 		for (const path of [...excluded]) if (!live.has(path)) excluded.delete(path);
-		for (const path of [...resolutions.keys()]) if (!live.has(path)) resolutions.delete(path);
+		for (const [path, choice] of [...resolutions]) {
+			const change = live.get(path);
+			if (!change || !choiceMatches(choice, change)) resolutions.delete(path);
+		}
 	});
+
+	const chosen = (path: string): Resolution | undefined => resolutions.get(path)?.resolution;
 
 	const upCount = $derived(
 		outgoing.filter(c => !excluded.has(c.path)).length +
-			conflicts.filter(c => resolutions.get(c.path) === 'mine' || resolutions.get(c.path) === 'both').length,
+			conflicts.filter(c => chosen(c.path) === 'mine' || chosen(c.path) === 'both').length,
 	);
 	const downCount = $derived(
 		incoming.filter(c => !excluded.has(c.path)).length +
-			conflicts.filter(c => resolutions.get(c.path) === 'theirs' || resolutions.get(c.path) === 'both').length,
+			conflicts.filter(c => chosen(c.path) === 'theirs' || chosen(c.path) === 'both').length,
 	);
 	const ready = $derived(upCount + downCount);
 	const syncing = $derived($engineState.phase === 'syncing');
@@ -77,9 +84,9 @@
 		}
 	}
 
-	function choose(path: string, resolution: Resolution) {
-		if (resolutions.get(path) === resolution) resolutions.delete(path);
-		else resolutions.set(path, resolution);
+	function choose(change: Change, resolution: Resolution) {
+		if (chosen(change.path) === resolution) resolutions.delete(change.path);
+		else resolutions.set(change.path, choiceFor(change, resolution));
 	}
 
 	async function sync() {
@@ -222,9 +229,9 @@
 								{/if}
 							</div>
 							<div class="sl-choices" role="group" aria-label={`Resolve ${change.path}`}>
-								<button class="sl-choice" type="button" aria-pressed={resolutions.get(change.path) === 'mine'} title="Keep the version in this vault" onclick={() => choose(change.path, 'mine')}>Mine</button>
-								<button class="sl-choice" type="button" aria-pressed={resolutions.get(change.path) === 'theirs'} title="Keep GitLab's version; yours goes to the trash" onclick={() => choose(change.path, 'theirs')}>Theirs</button>
-								<button class="sl-choice" type="button" aria-pressed={resolutions.get(change.path) === 'both'} title="Keep yours and save GitLab's next to it" onclick={() => choose(change.path, 'both')}>Both</button>
+								<button class="sl-choice" type="button" aria-pressed={chosen(change.path) === 'mine'} title="Keep the version in this vault" onclick={() => choose(change, 'mine')}>Mine</button>
+								<button class="sl-choice" type="button" aria-pressed={chosen(change.path) === 'theirs'} title="Keep GitLab's version; yours goes to the trash" onclick={() => choose(change, 'theirs')}>Theirs</button>
+								<button class="sl-choice" type="button" aria-pressed={chosen(change.path) === 'both'} title="Keep yours and save GitLab's next to it" onclick={() => choose(change, 'both')}>Both</button>
 							</div>
 						</div>
 					{/each}

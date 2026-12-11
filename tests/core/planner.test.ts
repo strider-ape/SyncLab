@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlan, computeChanges, conflictCopyPath, countDeletions } from '../../src/core/planner';
+import { buildPlan, choiceFor, choiceMatches, computeChanges, conflictCopyPath, countDeletions, matchChoices } from '../../src/core/planner';
 import type { Tree } from '../../src/core/types';
 
 const A = 'a'.repeat(40);
@@ -83,6 +83,18 @@ describe('buildPlan', () => {
 			{ path: 'Projects/plan.md', op: 'update', localBlob: B, remoteBlob: C },
 			{ path: copy, op: 'create', localBlob: C },
 		]);
+	});
+
+	it('keeps a choice only while the conflict still has the versions it was made for', () => {
+		const set = computeChanges(tree({ 'x.md': A, 'y.md': A }), tree({ 'x.md': B, 'y.md': B }), tree({ 'x.md': C, 'y.md': C }));
+		const [x, y] = set.changes;
+		const choices = new Map([
+			['x.md', choiceFor(x!, 'mine')],
+			// Chosen while GitLab still had A: GitLab changed since.
+			['y.md', { resolution: 'theirs' as const, local: B, remote: A }],
+		]);
+		expect(matchChoices(set.changes, choices)).toEqual({ resolutions: new Map([['x.md', 'mine']]), stale: ['y.md'] });
+		expect(choiceMatches(choiceFor(y!, 'both'), y!)).toBe(true);
 	});
 
 	it('keep both restores the surviving side when one side deleted the file', () => {
