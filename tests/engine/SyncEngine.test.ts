@@ -300,6 +300,23 @@ describe('conflicts', () => {
 		expect(d.vault.get('plan.md')).toBe('mine');
 	});
 
+	it('keep both changes nothing on GitLab when its copy of GitLab\'s version can\'t be saved', async () => {
+		const { remote, d } = await bothEdited();
+		const resolutions = await chooseNow(d, 'plan.md', 'both');
+		remote.failDownloads = true;
+
+		const summary = await d.engine.sync({ resolutions });
+
+		expect(summary).toMatchObject({ pushed: 0, failed: 1, skipped: 1 });
+		expect(remote.files()).toEqual(map({ 'plan.md': 'theirs' }));
+		expect(d.vault.snapshot()).toEqual(map({ 'plan.md': 'mine' }));
+
+		// Once downloads work again, the user decides again and both versions are kept.
+		remote.failDownloads = false;
+		await synced(d, { 'plan.md': 'both' });
+		expect(remote.files()).toEqual(map({ 'plan (GitLab 2026-10-04 1432).md': 'theirs', 'plan.md': 'mine' }));
+	});
+
 	it('keep both ends with both versions on both sides', async () => {
 		const { remote, d } = await bothEdited();
 		await synced(d, { 'plan.md': 'both' });

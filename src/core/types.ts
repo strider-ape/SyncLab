@@ -63,6 +63,8 @@ export interface PushItem {
 	localBlob?: BlobId;
 	/** Blob expected on GitLab right now (update/delete); verified before committing. */
 	remoteBlob?: BlobId;
+	/** Push only once this sync has saved `blob` at `path` in the vault ("keep both" waits for its copy). */
+	requires?: { path: RepoPath; blob: BlobId };
 }
 
 export interface PullItem {

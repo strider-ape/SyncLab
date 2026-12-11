@@ -39,6 +39,8 @@ export class FakeGitLab implements RemoteRepo {
 	maxInFlight = 0;
 	/** Runs once, right before the next commit is validated (simulates a racing writer). */
 	beforeNextCommit?: () => Promise<void>;
+	/** Every blob download fails, as on a flaky connection. */
+	failDownloads = false;
 	/** Whether fileInfo includes the size, like GitLab's X-Gitlab-Size header. */
 	reportSizes = true;
 	/** Make the next commit fail with a network error, either before or after it lands. */
@@ -60,6 +62,7 @@ export class FakeGitLab implements RemoteRepo {
 
 	async blob(id: BlobId): Promise<ArrayBuffer> {
 		this.calls.blob++;
+		if (this.failDownloads) throw new GitLabError('network', 'Connection reset');
 		this.inFlight++;
 		this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
 		await new Promise(resolve => setTimeout(resolve, 0));

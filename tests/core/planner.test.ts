@@ -79,9 +79,10 @@ describe('buildPlan', () => {
 		const plan = buildPlan(set, { resolutions: new Map([['Projects/plan.md', 'both']]), now: NOW });
 		const copy = 'Projects/plan (GitLab 2026-10-04 1432).md';
 		expect(plan.pull).toEqual([{ path: copy, op: 'create', remoteBlob: C, backupLocal: false, source: 'Projects/plan.md' }]);
+		const requires = { path: copy, blob: C };
 		expect(plan.push).toEqual([
-			{ path: 'Projects/plan.md', op: 'update', localBlob: B, remoteBlob: C },
-			{ path: copy, op: 'create', localBlob: C },
+			{ path: 'Projects/plan.md', op: 'update', localBlob: B, remoteBlob: C, requires },
+			{ path: copy, op: 'create', localBlob: C, requires },
 		]);
 	});
 

@@ -416,6 +416,15 @@ export class SyncEngine {
 
 		const prepared: Array<{ item: PushItem; blob: BlobId | null; content?: string; lastCommitId?: string }> = [];
 		for (const item of items) {
+			if (item.requires && g.files.get(item.requires.path) !== item.requires.blob) {
+				// "Keep both" whose copy of GitLab's version didn't get saved: change nothing on GitLab.
+				if (item.path !== item.requires.path) {
+					summary.skipped++;
+					this.log('warn', `Didn't upload ${item.path}: GitLab's version couldn't be saved next to it first. It stays a conflict.`);
+				}
+				this.step();
+				continue;
+			}
 			let blob: BlobId | null = null;
 			let content: string | undefined;
 			if (item.op !== 'delete') {

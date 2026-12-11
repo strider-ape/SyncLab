@@ -103,11 +103,13 @@ function resolveConflict(change: Change, resolution: Resolution, plan: SyncPlan,
 
 	if (resolution === 'both' && local !== undefined && remote !== undefined) {
 		// Keep the vault version at its path and save GitLab's version next to it.
+		// GitLab's version is only replaced once its copy is safely in the vault.
 		const copyPath = conflictCopyPath(path, now, taken);
 		taken.add(copyPath.toLowerCase());
-		plan.push.push(pushItem(path, 'update', local, remote));
+		const requires = { path: copyPath, blob: remote };
+		plan.push.push({ ...pushItem(path, 'update', local, remote), requires });
 		plan.pull.push({ ...pullItem(copyPath, 'create', remote, undefined, false), source: path });
-		plan.push.push(pushItem(copyPath, 'create', remote, undefined));
+		plan.push.push({ ...pushItem(copyPath, 'create', remote, undefined), requires });
 		return;
 	}
 
