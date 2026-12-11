@@ -33,7 +33,7 @@
 		"esbuild": "^0.28.2",
 		"esbuild-svelte": "^0.9.5",
 		"eslint": "^9.39.5",
-		"eslint-plugin-obsidianmd": "^0.4.2",
+		"eslint-plugin-obsidianmd": "^0.6.0",
 		"fast-check": "^4.10.2",
 		"globals": "^17.13.0",
 		"obsidian": "^1.13.1",

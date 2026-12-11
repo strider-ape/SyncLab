@@ -59,4 +59,11 @@ export default tseslint.config(
 			'no-restricted-globals': 'off',
 		},
 	},
+	{
+		// The preview harness is a plain browser page with one window, never loaded by Obsidian.
+		files: ['dev/preview/**/*.ts'],
+		rules: {
+			'obsidianmd/prefer-active-doc': 'off',
+		},
+	},
 );
