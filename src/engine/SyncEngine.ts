@@ -49,6 +49,11 @@ export interface SyncRequest {
 	resolutions?: ReadonlyMap<RepoPath, Choice>;
 	/** Asked when a sync would delete many files. Resolve true to go ahead. */
 	confirmDeletions?: (deletions: number, tracked: number) => Promise<boolean>;
+	/**
+	 * Only bring in GitLab's changes, as on startup: nothing is uploaded, conflicts
+	 * wait, and deletions big enough to need confirming wait for a full sync.
+	 */
+	pullOnly?: boolean;
 }
 
 export interface SyncSummary {
@@ -175,10 +180,17 @@ export class SyncEngine {
 					reportedStale.add(path);
 					this.log('warn', `${path} changed again after you chose how to resolve it. Choose again.`);
 				}
-				const plan = buildPlan(set, { excluded: request.excluded, resolutions, now: config.now?.() });
+				const plan = buildPlan(set, { excluded: request.excluded, resolutions: request.pullOnly ? undefined : resolutions, now: config.now?.() });
 
 				const deletions = countDeletions(plan);
-				if (deletions > approvedDeletions && needsDeleteConfirmation(deletions, g.base.size)) {
+				if (request.pullOnly) {
+					plan.push = [];
+					const incoming = countDeletions(plan);
+					if (needsDeleteConfirmation(incoming, g.base.size)) {
+						plan.pull = plan.pull.filter(item => item.op !== 'delete');
+						this.log('warn', `${incoming} files deleted on GitLab are waiting. Press Sync to review them.`);
+					}
+				} else if (deletions > approvedDeletions && needsDeleteConfirmation(deletions, g.base.size)) {
 					const approved = request.confirmDeletions ? await request.confirmDeletions(deletions, g.base.size) : false;
 					if (!approved) {
 						summary.cancelled = true;
@@ -213,10 +225,11 @@ export class SyncEngine {
 
 				summary.conflicts = plan.conflicts.length;
 				summary.skipped += plan.skipped.length;
-				const at = Date.now();
+				// Bringing in GitLab's changes alone isn't a full sync, so "Last synced" stays.
+				const at = request.pullOnly ? undefined : Date.now();
 				await this.save(config, g.files, summary.commitId ?? g.head, undefined, at);
-				this.patch({ lastSyncAt: at });
-				this.log(summary.failed ? 'warn' : 'ok', describeSummary(summary));
+				if (at) this.patch({ lastSyncAt: at });
+				this.log(summary.failed ? 'warn' : 'ok', request.pullOnly ? describePull(summary) : describeSummary(summary));
 				return summary;
 			}
 		} catch (error) {
@@ -630,6 +643,12 @@ function describeSummary(s: SyncSummary): string {
 	if (s.failed) parts.push(`${s.failed} failed`);
 	if (s.conflicts) parts.push(`${s.conflicts} conflict${s.conflicts === 1 ? '' : 's'} waiting`);
 	return parts.length ? `Done: ${parts.join(', ')}.` : 'Everything was already in sync.';
+}
+
+function describePull(s: SyncSummary): string {
+	const brought = s.pulled + s.deleted;
+	if (brought === 0) return s.failed ? `${s.failed} failed.` : 'No new changes on GitLab.';
+	return `Brought in ${brought} change${brought === 1 ? '' : 's'} from GitLab${s.failed ? `, ${s.failed} failed` : ''}.`;
 }
 
 function errorKindOf(error: unknown): string | undefined {

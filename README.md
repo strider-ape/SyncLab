@@ -55,7 +55,7 @@ The sidebar lists everything that differs between your vault and the project. Pr
 
 ### Every day after that
 
-Edit as usual. When you want to sync, open the sidebar, optionally type a message, and press **Sync**. Notes changed on another device show up under **From GitLab** and are pulled in the same press.
+Edit as usual. When Obsidian starts, SyncLab brings in notes changed on other devices, as long as they don't conflict with yours. When you want to sync, open the sidebar, optionally type a message, and press **Sync**. Anything else changed on another device shows up under **From GitLab** and is pulled in the same press.
 
 ### Already have your notes on GitLab? (New device)
 
@@ -72,7 +72,7 @@ Repeat steps 1 and 2 on each device and pick the same project and branch. The to
 
 ## Good to know
 
-- **Syncing happens when you press Sync.** There's no background syncing yet.
+- **Uploading only happens when you press Sync.** On startup SyncLab only downloads: conflicts wait for you, and so do large batches of deletions from GitLab. Turn this off with **Bring in changes on startup** in SyncLab's options. There's no other background syncing yet.
 - **Tokens expire.** GitLab allows at most a year. When yours does, SyncLab says GitLab rejected the token. Create a new one and set it under **Settings → SyncLab → GitLab token**, or run the setup again.
 - **Your `.obsidian` folder is never synced**, and neither are other dot-files such as `.gitignore`. Themes, plugins and settings stay per device, and files like that in the repository are left alone.
 - **Files over 20 MB are skipped** on both sides: big files in your vault aren't uploaded, and big files on GitLab aren't downloaded. They're listed under **Left alone**. You can raise the limit in SyncLab's options.

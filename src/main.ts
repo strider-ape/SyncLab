@@ -65,7 +65,10 @@ export default class SyncLabPlugin extends Plugin {
 			this.onVaultChange(oldPath);
 		}));
 
-		this.app.workspace.onLayoutReady(() => this.reconfigure());
+		this.app.workspace.onLayoutReady(() => {
+			this.reconfigure();
+			if (this.settings.pullOnStartup) void this.pullOnStartup();
+		});
 	}
 
 	onunload(): void {
@@ -152,11 +155,27 @@ export default class SyncLabPlugin extends Plugin {
 		if (summary.error) new Notice(`SyncLab: ${summary.error}`, 8000);
 		else if (summary.failed) new Notice(`SyncLab: ${summary.failed} file(s) couldn't sync. See Activity for details.`, 8000);
 
+		this.afterSync();
+		return summary;
+	}
+
+	/**
+	 * Brings in GitLab's changes that don't conflict with this vault. Quiet by
+	 * design: offline or failing, it only notes it in Activity and the status bar.
+	 */
+	private async pullOnStartup(): Promise<void> {
+		if (!this.info.get().configured || this.engine.isRunning) return;
+		const summary = await this.engine.sync({ pullOnly: true }).catch(() => null);
+		const brought = summary && !summary.error ? summary.pulled + summary.deleted : 0;
+		if (brought > 0) new Notice(`SyncLab: brought in ${brought} change${brought === 1 ? '' : 's'} from GitLab.`);
+		this.afterSync();
+	}
+
+	private afterSync(): void {
 		if (this.reconfigureAfterSync) {
 			this.reconfigureAfterSync = false;
 			this.reconfigure();
 		}
-		return summary;
 	}
 
 	openSetup(): void {

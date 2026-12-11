@@ -14,6 +14,8 @@ export interface SyncLabSettings {
 	ignorePatterns: string;
 	deviceName: string;
 	maxFileSizeMB: number;
+	/** Bring in GitLab's non-conflicting changes when Obsidian starts. */
+	pullOnStartup: boolean;
 }
 
 export const DEFAULT_TOKEN_SECRET = 'synclab-gitlab-token';
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: SyncLabSettings = {
 	ignorePatterns: '',
 	deviceName: '',
 	maxFileSizeMB: 20,
+	pullOnStartup: true,
 };
 
 export function isConfigured(settings: SyncLabSettings): boolean {

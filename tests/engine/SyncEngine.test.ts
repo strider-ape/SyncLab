@@ -533,6 +533,61 @@ describe('errors the sidebar can act on', () => {
 	});
 });
 
+describe('bringing in changes on startup', () => {
+	it('pulls GitLab\'s changes and uploads nothing', async () => {
+		const remote = new FakeGitLab();
+		await remote.externalCommit({ 'theirs.md': '1', 'conflict.md': '1', 'gone.md': '1' });
+		const d = makeDevice(remote);
+		await synced(d);
+		const lastSyncAt = d.engine.state.get().lastSyncAt;
+
+		d.vault.set('mine.md', 'new here');
+		d.vault.set('conflict.md', 'mine');
+		await remote.externalCommit({ 'theirs.md': '2', 'conflict.md': 'theirs', 'gone.md': null, 'added.md': 'a' });
+		const commits = remote.commits.length;
+
+		const summary = await d.engine.sync({ pullOnly: true });
+
+		expect(summary).toMatchObject({ pulled: 2, deleted: 1, pushed: 0, conflicts: 1 });
+		expect(remote.commits.length).toBe(commits);
+		expect(d.vault.snapshot()).toEqual(map({ 'added.md': 'a', 'conflict.md': 'mine', 'mine.md': 'new here', 'theirs.md': '2' }));
+		expect(d.engine.state.get().lastSyncAt).toBe(lastSyncAt);
+		expect(d.engine.state.get().log.at(-1)?.text).toBe('Brought in 3 changes from GitLab.');
+
+		// A full sync afterwards still uploads the local change.
+		await synced(d);
+		expect(remote.files().get('mine.md')).toBe('new here');
+	});
+
+	it('leaves a large batch of GitLab deletions for a full sync to confirm', async () => {
+		const remote = new FakeGitLab();
+		const files = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`n${i}.md`, `${i}`]));
+		await remote.externalCommit(files);
+		const d = makeDevice(remote);
+		await synced(d);
+
+		await remote.externalCommit({ ...Object.fromEntries(Object.keys(files).map(path => [path, null])), 'new.md': 'new' });
+		const summary = await d.engine.sync({ pullOnly: true });
+
+		expect(summary).toMatchObject({ pulled: 1, deleted: 0 });
+		expect(d.vault.files.size).toBe(13);
+		expect(d.engine.state.get().log.some(e => e.text === '12 files deleted on GitLab are waiting. Press Sync to review them.')).toBe(true);
+	});
+
+	it('stays quiet about local-only changes when nothing came from GitLab', async () => {
+		const remote = new FakeGitLab();
+		const d = makeDevice(remote);
+		d.vault.set('a.md', 'a');
+		await synced(d);
+		d.vault.set('a.md', 'edited');
+
+		const summary = await d.engine.sync({ pullOnly: true });
+
+		expect(summary).toMatchObject({ pulled: 0, pushed: 0 });
+		expect(d.engine.state.get().log.at(-1)?.text).toBe('No new changes on GitLab.');
+	});
+});
+
 describe('two devices', () => {
 	it('converges after each device syncs', async () => {
 		const remote = new FakeGitLab();

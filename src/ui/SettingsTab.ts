@@ -16,6 +16,8 @@ const TEXT = {
 	ignoreDesc: 'One pattern per line, written like a .gitignore file. Ignored files are never synced, and never deleted on either side.',
 	device: 'Device name',
 	deviceDesc: 'Added to commit messages so you can tell where a change came from.',
+	pull: 'Bring in changes on startup',
+	pullDesc: 'When Obsidian starts, pull GitLab\'s changes that don\'t conflict with yours. Nothing is uploaded until you press Sync.',
 	size: 'Largest file to sync',
 	sizeDesc: 'In megabytes. Bigger files are left alone on both sides.',
 };
@@ -27,6 +29,7 @@ const CLEAN: Partial<Record<keyof SyncLabSettings, (value: unknown) => unknown>>
 	ignorePatterns: value => asText(value),
 	deviceName: value => asText(value).trim(),
 	maxFileSizeMB: value => Math.min(100, Math.max(1, Math.round(Number(value) || 20))),
+	pullOnStartup: value => value === true,
 };
 
 export class SyncLabSettingTab extends PluginSettingTab {
@@ -40,6 +43,7 @@ export class SyncLabSettingTab extends PluginSettingTab {
 			{ name: TEXT.connection, desc: this.connectionText(), render: setting => this.addSetupButton(setting) },
 			{ name: TEXT.token, desc: TEXT.tokenDesc, aliases: ['secret', 'access token', 'keychain'], render: setting => this.addTokenRow(setting) },
 			{ name: TEXT.folder, desc: TEXT.folderDesc, control: { type: 'folder', key: 'folder', placeholder: 'Whole vault' } },
+			{ name: TEXT.pull, desc: TEXT.pullDesc, aliases: ['startup', 'automatic', 'auto pull'], control: { type: 'toggle', key: 'pullOnStartup' } },
 			{ name: TEXT.ignore, desc: TEXT.ignoreDesc, aliases: ['gitignore', 'exclude'], control: { type: 'textarea', key: 'ignorePatterns', placeholder: 'drafts/\n*.tmp', rows: 5 } },
 			{ name: TEXT.device, desc: TEXT.deviceDesc, control: { type: 'text', key: 'deviceName', placeholder: 'Laptop' } },
 			{ name: TEXT.size, desc: TEXT.sizeDesc, control: { type: 'slider', key: 'maxFileSizeMB', min: 1, max: 100, step: 1, displayFormat: value => `${value} MB` } },
@@ -69,6 +73,13 @@ export class SyncLabSettingTab extends PluginSettingTab {
 				.setPlaceholder('Whole vault')
 				.setValue(settings.folder)
 				.onChange(value => this.setControlValue('folder', value)));
+
+		new Setting(containerEl)
+			.setName(TEXT.pull)
+			.setDesc(TEXT.pullDesc)
+			.addToggle(toggle => toggle
+				.setValue(settings.pullOnStartup)
+				.onChange(value => this.setControlValue('pullOnStartup', value)));
 
 		new Setting(containerEl)
 			.setName(TEXT.ignore)
